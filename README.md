@@ -1,39 +1,136 @@
-# Nextcloud AIO Setup with NFS and Cloudflare tunnel
+# Nextcloud AIO (All-in-One) Setup
 
-This repository contains the configuration and setup files for deploying [Nextcloud All-in-One (AIO)](https://github.com/nextcloud/all-in-one) with NFS as the data directory.
+Production-grade Nextcloud deployment using Docker Containerization with NFS storage, Cloudflare Tunnel for secure remote access, and comprehensive security hardening.
+
+## Overview
+
+This repository provides a complete setup for deploying [Nextcloud All-in-One](https://github.com/nextcloud/all-in-one) - the most feature-rich way to host your own Nextcloud instance. Includes:
+
+- Docker-based containerized deployment with NFS data persistence
+- Cloudflare Tunnel integration for secure, firewall-free remote access
+- Security hardening with reverse proxy SSL termination
+- Automated backup and update management via AIO mastercontainer
+
+---
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Client Devices                            │
+│              (Web Browsers, Mobile Apps)                     │
+└───────────────────┬─────────────────────────────────────────┘
+                    │ HTTPS
+          ┌─────────▼──────────┐
+          │  Cloudflare Tunnel │
+          │   (WARP Gateway)   │
+          └─────────┬──────────┘
+                    │
+          ┌─────────▼──────────┐
+          │   Nextcloud AIO    │
+          │   Master Container │
+          │--------------------│
+          │ - Nextcloud Server │
+          │ - Nextcloud Office │
+          │ - Talk (Video)     │
+          │ - Postgres DB      │
+          │ - Redis Cache      │
+          └─────────┬──────────┘
+                    │ Data Volume
+          ┌─────────▼──────────┐
+          │    NFS Storage     │
+          │   (/mnt/ncdata)    │
+          └────────────────────┘
+```
+
+---
 
 ## Prerequisites
-- Docker installed on your server - See [Docker Installation](https://docs.docker.com/engine/install/#supported-platforms)
-- NFS server mounted on the host (e.g., `/mnt/ncdata`)
-- Access to a reverse proxy or Caddy configuration (optional) - See [Reverse Proxy](https://github.com/nextcloud/all-in-one/blob/main/reverse-proxy.md)
 
-## Steps to Setup
-1. Clone the repository to your host.
-2. Adjust the `docker run` command in the `setup.sh` script to reflect your setup (e.g., set `PUID`, `PGID`, and `NEXTCLOUD_DATADIR`).
-3. Run the `setup.sh` script to start the container.
+### System Requirements
 
-### Running the Setup
+| Component | Minimum | Recommended |
+|-----------|---------|-------------|
+| CPU | 2 cores | 4+ cores |
+| RAM | 4GB | 8-12GB |
+| Storage | 50GB | 100GB+ SSD/NFS |
+| Network | Ethernet | Gigabit Ethernet |
 
-Run the following commands to start the setup:
+### Software Requirements
+
+- **Docker Engine** (latest stable version)
+- **NFS client** installed and configured
+- **Cloudflare account** with domain configured for Tunnel
+- Basic knowledge of Linux system administration
+
+---
+
+## Quick Start
+
+### Step 1: Prepare NFS Storage
+
+Ensure your NFS share is mounted on the host:
 
 ```bash
+# Example mount point (adjust to your setup)
+sudo mkdir -p /mnt/ncdata
+sudo mount -t nfs <nfs-server>:/exports/ncdata /mnt/ncdata
+```
+
+Verify the mount:
+
+```bash
+df -h | grep ncdata
+```
+
+### Step 2: Deploy Nextcloud AIO
+
+```bash
+# Clone this repository
 git clone https://github.com/nicolasnkGH/nextcloud-aio-setup
 cd nextcloud-aio-setup
+
+# Make setup script executable
 chmod +x scripts/setup.sh
+
+# Run the setup
 ./scripts/setup.sh
 ```
 
-## Manual Setup
+### Step 3: Access Initial Setup
 
-If you prefer to manually set up the container, follow the steps below.
+1. Open your browser and navigate to: `http://<server-ip>:8080`
+2. Follow the web-based setup wizard
+3. Create your admin account
+4. Configure your domain in Nextcloud AIO interface
 
-### Steps to Manually Run Nextcloud AIO with Docker
+---
 
-1.  Make sure Docker is installed on your host.
-2.  Set the following environment variables in your terminal or script (adjust `PUID`, `PGID`, and `NEXTCLOUD_DATADIR` to your preferences):
+## Configuration Options
 
-    ```bash
-    sudo docker run \
+### Environment Variables
+
+| Variable | Description | Default | Example |
+|----------|-------------|---------|---------|
+| `PUID` | User ID for file permissions | 1000 | `1000` |
+| `PGID` | Group ID for file permissions | 1000 | `1000` |
+| `NEXTCLOUD_DATADIR` | Data directory path | `/mnt/ncdata` | `/mnt/ncdata` |
+| `APACHE_PORT` | Apache port for AIO | `11000` | `11000` |
+| `SKIP_DOMAIN_VALIDATION` | Skip SSL domain validation | - | `true` (dev only) |
+
+### Custom Setup Script
+
+Modify `scripts/setup.sh` to customize your deployment:
+
+```bash
+#!/bin/bash
+# Customize these values for your environment
+export PUID=1000
+export PGID=1000
+export NEXTCLOUD_DATADIR=/mnt/ncdata
+export APACHE_PORT=11000
+
+sudo docker run \
     --init \
     --sig-proxy=false \
     --name nextcloud-aio-mastercontainer \
@@ -43,39 +140,152 @@ If you prefer to manually set up the container, follow the steps below.
     --env NEXTCLOUD_DATADIR=/mnt/ncdata \
     --env APACHE_PORT=11000 \
     --env APACHE_IP_BINDING=0.0.0.0 \
-    --env SKIP_DOMAIN_VALIDATION=true \
-    --env PUID=1000 \  # Replace with your PUID
-    --env PGID=1000 \  # Replace with your PGID
     --volume nextcloud_aio_mastercontainer:/mnt/docker-aio-config \
     --volume /var/run/docker.sock:/var/run/docker.sock:ro \
-    --volume /mnt/ncdata:/mnt/ncdata \
+    --volume ${NEXTCLOUD_DATADIR}:/mnt/ncdata \
     nextcloud/all-in-one:latest
-    ```
+```
 
-    * This will run the Nextcloud AIO container with your NFS mount as the data directory.
-    * Make sure that `/mnt/ncdata` is the correct mount point for your NFS server.
+---
 
-3.  Access Nextcloud via your browser at `http://<your-server-ip>:8080` to complete the setup.
+## Security Features
 
-### System Configuration
+### Cloudflare Tunnel Integration
 
-This setup was tested on the following system:
+Configure Cloudflare Tunnel for secure, firewall-free remote access:
 
-* Server: Proxmox (running in a virtual machine)
-* VM Resources:
-    * 4 CPU cores
-    * 12GB of RAM
+1. In Nextcloud AIO dashboard → `Tunnel` app
+2. Follow the authentication flow
+3. Cloudflare generates a public URL with built-in WAF protection
+4. No port forwarding required - enhanced security
 
-**Note:** I allocated 12GB of RAM because I encountered issues with containers crashing during installation with lower memory settings. Increasing the memory helped ensure a smooth setup.
+### Recommended Security Practices
 
-## General Tips
+- **Enable Two-Factor Authentication (2FA)** in Nextcloud settings
+- **Use strong passwords** for admin and all user accounts
+- **Regular backups** using AIO backup feature
+- **Keep updated** via AIO update management
+- **Enable firewalls** - only allow necessary ports
 
-- Always check the [Nextcloud AIO GitHub repository](https://github.com/nextcloud/all-in-one) for known issues and updates.
+---
 
-- When in doubt, inspect the logs of the container for further troubleshooting:
+## Included Apps (via Nextcloud AIO)
 
-    ```bash
-    docker logs nextcloud-aio-mastercontainer
-    ```
+| App | Description |
+|-----|-------------|
+| **Nextcloud Server** | Core file sync and sharing platform |
+| **Nextcloud Office** | Collaborative document editing (Collabora/OnlyOffice) |
+| **Nextcloud Talk** | Video conferencing and team chat |
+| **PostgreSQL** | Primary database with AIO management |
+| **Redis** | High-performance caching layer |
 
-- If none of the above solutions work for your case, feel free to open an issue in the repository or ask for help on relevant forums or community channels.
+---
+
+## Backup & Restore
+
+### Automatic Backups
+
+Nextcloud AIO includes built-in backup functionality:
+
+```bash
+# Check backup status
+docker logs nextcloud-aio-mastercontainer | grep -i backup
+
+# Trigger manual backup (via web interface recommended)
+# Dashboard → AIO → Backup Management
+```
+
+### Manual Backup
+
+```bash
+# Backup the NFS data directory
+tar -czf /backup/nextcloud-$(date +%Y%m%d).tar.gz /mnt/ncdata
+
+# Backup AIO configuration volume
+docker run --rm \
+    -v nextcloud_aio_mastercontainer:/mnt/docker-aio-config \
+    -v /backup:/backup \
+    alpine tar czf /backup/aio-config-$(date +%Y%m%d).tar.gz /mnt/docker-aio-config
+```
+
+---
+
+## Maintenance & Troubleshooting
+
+### Container Management
+
+```bash
+# View container status
+docker ps | grep nextcloud
+
+# Check container logs
+docker logs -f nextcloud-aio-mastercontainer
+
+# Restart AIO master container
+docker restart nextcloud-aio-mastercontainer
+```
+
+### Access Web Interface
+
+- **Main Setup**: `http://<server-ip>:8080` (initial setup only)
+- **Apache Dashboard**: `https://<domain>:11000` (after domain configuration)
+- **Nextcloud**: `https://your-domain.com`
+
+### Common Issues
+
+| Issue | Solution |
+|-------|----------|
+| Container won't start | Check Docker logs: `docker logs nextcloud-aio-mastercontainer` |
+| Permission errors | Verify PUID/PGID match NFS user |
+| NFS mount failures | Ensure `/mnt/ncdata` is properly mounted and accessible |
+| Cloudflare Tunnel issues | Re-authenticate via AIO dashboard → Tunnel app |
+
+### Useful Commands
+
+```bash
+# View all Nextcloud containers
+docker ps --filter "name=nextcloud"
+
+# Access PostgreSQL shell
+docker exec -it nextcloud-aio-database psql -u nextcloud -p
+
+# Check disk usage
+du -sh /mnt/ncdata/*
+
+# List AIO apps
+docker inspect nextcloud-aio-mastercontainer | grep -i apps
+```
+
+---
+
+## System Configuration Example
+
+### Tested Environment
+
+| Component | Specification |
+|-----------|---------------|
+| **Platform** | Proxmox VE |
+| **VM Type** | Nextcloud AIO |
+| **CPU** | 4 cores (AMD Ryzen) |
+| **RAM** | 12GB (allocated for stability) |
+| **Storage** | NFS-mounted from separate NAS |
+| **OS** | Debian 12 (Proxmox VM) |
+
+---
+
+## Related Resources
+
+- [Nextcloud AIO Documentation](https://docs.nextcloud.com/aio/)
+- [Nextcloud AIO GitHub](https://github.com/nextcloud/all-in-one)
+- [Cloudflare Tunnel Docs](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/tunnel-guide/)
+- [Docker Installation Guide](https://docs.docker.com/engine/install/)
+
+---
+
+## License
+
+This setup configuration is provided as-is for educational and personal use. Nextcloud AIO is licensed under AGPL-3.0.
+
+---
+
+**Developed by Nicolas Teixeira** | Systems & Platform Engineer
